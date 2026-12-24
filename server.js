@@ -28,6 +28,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Serve static frontend files first
 app.use(express.static(path.join(__dirname, 'dist')));
@@ -220,7 +221,7 @@ let sequelize;
 let dbEnabled = false;
 let dbError = null;
 
-let Inquiry, Career, ConfigRecord, FormSubmission, ConferenceVisitor;
+let Inquiry, Career, ConfigRecord, FormSubmission, ConferenceVisitor, PageVisit;
 
 if (isPlaceholderDb) {
   console.warn('⚠️ DATABASE_URL is configured with placeholder values. Running in Fallback/InMemory Database Mode.');
@@ -260,6 +261,7 @@ let inMemoryCareers = [];
 let inMemoryConfig = {};
 let inMemorySubmissions = [];
 let inMemoryConferenceVisitors = [];
+let inMemoryPageVisits = [];
 
 if (dbEnabled && sequelize) {
   // Define SQL Models
@@ -313,6 +315,30 @@ if (dbEnabled && sequelize) {
     state: { type: DataTypes.STRING, allowNull: true },
     city: { type: DataTypes.STRING, allowNull: true },
     status: { type: DataTypes.STRING, defaultValue: 'active' }
+  });
+}
+
+// ─── VISITOR ANALYTICS & TRACKING ──────────────────────────────────────────────
+if (dbEnabled && sequelize) {
+  PageVisit = sequelize.define('PageVisit', {
+    visitorId: { type: DataTypes.STRING, allowNull: false },
+    sessionId: { type: DataTypes.STRING, allowNull: true },
+    path: { type: DataTypes.STRING, allowNull: false },
+    referrer: { type: DataTypes.STRING, allowNull: true },
+    utmSource: { type: DataTypes.STRING, allowNull: true },
+    utmMedium: { type: DataTypes.STRING, allowNull: true },
+    utmCampaign: { type: DataTypes.STRING, allowNull: true },
+    ip: { type: DataTypes.STRING, allowNull: true },
+    country: { type: DataTypes.STRING, allowNull: true },
+    region: { type: DataTypes.STRING, allowNull: true },
+    city: { type: DataTypes.STRING, allowNull: true },
+    org: { type: DataTypes.STRING, allowNull: true },
+    deviceType: { type: DataTypes.STRING, allowNull: true },
+    browser: { type: DataTypes.STRING, allowNull: true },
+    os: { type: DataTypes.STRING, allowNull: true },
+    screenSize: { type: DataTypes.STRING, allowNull: true },
+    userAgent: { type: DataTypes.TEXT, allowNull: true },
+    isBot: { type: DataTypes.BOOLEAN, defaultValue: false }
   });
 }
 
@@ -2054,6 +2080,295 @@ app.post('/api/admin/upload', requireAdmin, uploadImage.single('file'), async (r
   } catch (e) {
     console.error('Upload Error:', e);
     res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+// ─── VISITOR ANALYTICS & TRACKING ──────────────────────────────────────────────
+const ipGeoCache = new Map();
+
+const getClientIp = (req) => {
+  const cfIp = req.headers['cf-connecting-ip'];
+  const nfIp = req.headers['x-nf-client-connection-ip'];
+  const xff = req.headers['x-forwarded-for'];
+  let raw = cfIp || nfIp || (typeof xff === 'string' ? xff.split(',')[0].trim() : '') || req.ip || '';
+  if (raw.startsWith('::ffff:')) raw = raw.slice(7);
+  return raw;
+};
+
+const isPrivateOrLocalIp = (ip) => {
+  if (!ip || ip === '::1' || ip === '127.0.0.1' || ip === 'localhost') return true;
+  if (ip.startsWith('10.') || ip.startsWith('192.168.') || ip.startsWith('172.16.') || ip.startsWith('172.17.') || ip.startsWith('172.18.') || ip.startsWith('172.19.') || ip.startsWith('172.2') || ip.startsWith('172.30.') || ip.startsWith('172.31.')) return true;
+  return false;
+};
+
+const parseUserAgent = (ua = '') => {
+  const lower = ua.toLowerCase();
+  const isBot = /bot|crawler|spider|slurp|headless|lighthouse|pingdom|uptime|curl|wget|python-requests|axios/i.test(ua);
+
+  let deviceType = 'Desktop';
+  if (/ipad|tablet|playbook|silk|(android(?!.*mobile))/i.test(ua)) deviceType = 'Tablet';
+  else if (/mobile|iphone|ipod|android|blackberry|opera mini|iemobile/i.test(ua)) deviceType = 'Mobile';
+
+  let browser = 'Other';
+  if (lower.includes('edg/')) browser = 'Edge';
+  else if (lower.includes('opr/') || lower.includes('opera')) browser = 'Opera';
+  else if (lower.includes('chrome') && !lower.includes('edg/')) browser = 'Chrome';
+  else if (lower.includes('safari') && !lower.includes('chrome')) browser = 'Safari';
+  else if (lower.includes('firefox')) browser = 'Firefox';
+
+  let osName = 'Other';
+  if (lower.includes('windows')) osName = 'Windows';
+  else if (lower.includes('iphone') || lower.includes('ipad') || lower.includes('ios')) osName = 'iOS';
+  else if (lower.includes('android')) osName = 'Android';
+  else if (lower.includes('mac os') || lower.includes('macintosh')) osName = 'macOS';
+  else if (lower.includes('linux')) osName = 'Linux';
+
+  return { isBot, deviceType, browser, os: osName };
+};
+
+const lookupIpGeo = async (ip, headers) => {
+  const headerCountry = headers['cf-ipcountry'] || headers['x-vercel-ip-country'] || '';
+  const headerCity = headers['x-vercel-ip-city'] || '';
+  const headerRegion = headers['x-vercel-ip-country-region'] || '';
+
+  if (isPrivateOrLocalIp(ip)) {
+    return { country: 'Localhost', region: '', city: 'Local Dev', org: 'Local Network' };
+  }
+
+  if (ipGeoCache.has(ip)) {
+    return ipGeoCache.get(ip);
+  }
+
+  let geo = {
+    country: headerCountry || 'Unknown',
+    region: headerRegion || '',
+    city: headerCity ? decodeURIComponent(headerCity) : '',
+    org: ''
+  };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    const resp = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,isp,org`, {
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.status === 'success') {
+        geo = {
+          country: data.country || geo.country,
+          region: data.regionName || geo.region,
+          city: data.city || geo.city,
+          org: data.org || data.isp || ''
+        };
+      }
+    }
+  } catch (e) {
+    // Non-blocking fallback to header values
+  }
+
+  if (ipGeoCache.size > 5000) ipGeoCache.clear();
+  ipGeoCache.set(ip, geo);
+  return geo;
+};
+
+app.post('/api/track', async (req, res) => {
+  try {
+    const { visitorId, sessionId, path: visitPath, referrer, utmSource, utmMedium, utmCampaign, screenSize } = req.body || {};
+    if (!visitPath || typeof visitPath !== 'string' || visitPath.startsWith('/admin')) {
+      return res.status(204).end();
+    }
+
+    const ua = req.headers['user-agent'] || '';
+    const { isBot, deviceType, browser, os: osName } = parseUserAgent(ua);
+    const ip = getClientIp(req);
+
+    // Respond immediately so tracking never slows down page navigation
+    res.status(202).json({ success: true });
+
+    const geo = await lookupIpGeo(ip, req.headers);
+    let cleanReferrer = 'Direct';
+    if (referrer && typeof referrer === 'string' && referrer.trim()) {
+      try {
+        const refUrl = new URL(referrer);
+        if (refUrl.hostname && !refUrl.hostname.includes('emyrisbio.com') && refUrl.hostname !== 'localhost') {
+          cleanReferrer = refUrl.hostname.replace(/^www\./, '');
+        }
+      } catch (e) {
+        cleanReferrer = referrer.slice(0, 120);
+      }
+    }
+
+    const record = {
+      visitorId: String(visitorId || ip || 'anon').slice(0, 80),
+      sessionId: sessionId ? String(sessionId).slice(0, 80) : null,
+      path: visitPath.slice(0, 250),
+      referrer: cleanReferrer.slice(0, 200),
+      utmSource: utmSource ? String(utmSource).slice(0, 100) : null,
+      utmMedium: utmMedium ? String(utmMedium).slice(0, 100) : null,
+      utmCampaign: utmCampaign ? String(utmCampaign).slice(0, 120) : null,
+      ip: ip.slice(0, 64),
+      country: geo.country || 'Unknown',
+      region: geo.region || '',
+      city: geo.city || '',
+      org: geo.org || '',
+      deviceType,
+      browser,
+      os: osName,
+      screenSize: screenSize ? String(screenSize).slice(0, 32) : null,
+      userAgent: ua.slice(0, 400),
+      isBot
+    };
+
+    if (dbEnabled && PageVisit) {
+      await PageVisit.create(record);
+    } else {
+      inMemoryPageVisits.unshift({ id: Date.now() + Math.random(), ...record, createdAt: new Date().toISOString() });
+      if (inMemoryPageVisits.length > 5000) inMemoryPageVisits.length = 5000;
+    }
+  } catch (err) {
+    console.error('Track error:', err.message);
+  }
+});
+
+app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
+  try {
+    const daysParam = parseInt(req.query.days || '30', 10);
+    const includeBots = req.query.includeBots === 'true';
+    const cutoff = daysParam > 0 ? new Date(Date.now() - daysParam * 24 * 60 * 60 * 1000) : null;
+
+    let allVisits = [];
+    let leadCounts = { inquiries: 0, submissions: 0, conferenceVisitors: 0 };
+
+    if (dbEnabled && PageVisit) {
+      const { Op } = Sequelize;
+      const where = {};
+      if (cutoff) where.createdAt = { [Op.gte]: cutoff };
+      if (!includeBots) where.isBot = false;
+      allVisits = await PageVisit.findAll({ where, order: [['createdAt', 'DESC']], raw: true });
+
+      const leadWhere = cutoff ? { createdAt: { [Op.gte]: cutoff } } : {};
+      leadCounts.inquiries = await Inquiry.count({ where: leadWhere });
+      leadCounts.submissions = await FormSubmission.count({ where: leadWhere });
+      leadCounts.conferenceVisitors = await ConferenceVisitor.count({ where: leadWhere });
+    } else {
+      allVisits = inMemoryPageVisits.filter(v => {
+        if (!includeBots && v.isBot) return false;
+        if (cutoff && new Date(v.createdAt) < cutoff) return false;
+        return true;
+      });
+      leadCounts.inquiries = inMemoryInquiries.length;
+      leadCounts.submissions = inMemorySubmissions.length;
+      leadCounts.conferenceVisitors = inMemoryConferenceVisitors.length;
+    }
+
+    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const visitorVisitCounts = new Map();
+    const uniqueSet = new Set();
+    const todayUniqueSet = new Set();
+    let todayViews = 0;
+
+    const dailyMap = new Map();
+    const pageMap = new Map();
+    const refMap = new Map();
+    const locMap = new Map();
+    const orgMap = new Map();
+    const deviceMap = new Map();
+    const browserMap = new Map();
+
+    allVisits.forEach(v => {
+      const vid = v.visitorId || v.ip || 'anon';
+      uniqueSet.add(vid);
+      visitorVisitCounts.set(vid, (visitorVisitCounts.get(vid) || 0) + 1);
+
+      const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(v.createdAt));
+      if (dateStr === todayStr) {
+        todayViews++;
+        todayUniqueSet.add(vid);
+      }
+
+      if (!dailyMap.has(dateStr)) dailyMap.set(dateStr, { date: dateStr, views: 0, visitors: new Set() });
+      const dEntry = dailyMap.get(dateStr);
+      dEntry.views++;
+      dEntry.visitors.add(vid);
+
+      const p = v.path || '/';
+      pageMap.set(p, (pageMap.get(p) || 0) + 1);
+
+      const refLabel = v.utmSource ? `${v.utmSource} (${v.utmMedium || 'utm'})` : (v.referrer || 'Direct');
+      refMap.set(refLabel, (refMap.get(refLabel) || 0) + 1);
+
+      const locLabel = [v.city, v.country].filter(Boolean).join(', ') || 'Unknown';
+      locMap.set(locLabel, (locMap.get(locLabel) || 0) + 1);
+
+      if (v.org) {
+        orgMap.set(v.org, (orgMap.get(v.org) || 0) + 1);
+      }
+
+      const dev = v.deviceType || 'Desktop';
+      deviceMap.set(dev, (deviceMap.get(dev) || 0) + 1);
+
+      const br = v.browser || 'Other';
+      browserMap.set(br, (browserMap.get(br) || 0) + 1);
+    });
+
+    let returningVisitors = 0;
+    visitorVisitCounts.forEach(count => {
+      if (count > 1) returningVisitors++;
+    });
+
+    const toSortedArray = (map, limit = 10) =>
+      Array.from(map.entries())
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, limit);
+
+    const dailyTrend = Array.from(dailyMap.values())
+      .map(d => ({ date: d.date, views: d.views, uniqueVisitors: d.visitors.size }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const recentVisits = allVisits.slice(0, 100).map(v => ({
+      ...v,
+      visitorTotalVisits: visitorVisitCounts.get(v.visitorId || v.ip || 'anon') || 1
+    }));
+
+    res.json({
+      success: true,
+      summary: {
+        totalViews: allVisits.length,
+        uniqueVisitors: uniqueSet.size,
+        todayViews,
+        todayUnique: todayUniqueSet.size,
+        returningVisitors,
+        totalLeads: leadCounts.inquiries + leadCounts.submissions + leadCounts.conferenceVisitors,
+        leadBreakdown: leadCounts
+      },
+      dailyTrend,
+      topPages: toSortedArray(pageMap, 12),
+      topReferrers: toSortedArray(refMap, 10),
+      topLocations: toSortedArray(locMap, 10),
+      topOrganizations: toSortedArray(orgMap, 10),
+      devices: toSortedArray(deviceMap, 5),
+      browsers: toSortedArray(browserMap, 6),
+      recentVisits
+    });
+  } catch (err) {
+    console.error('Analytics fetch error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/admin/analytics', requireAdmin, async (req, res) => {
+  try {
+    if (dbEnabled && PageVisit) {
+      await PageVisit.destroy({ where: {}, truncate: true });
+    } else {
+      inMemoryPageVisits = [];
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

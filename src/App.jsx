@@ -783,6 +783,48 @@ function ScrollToTop() {
   return null;
 }
 
+function PageTracker() {
+  const { pathname, search } = useLocation();
+
+  useEffect(() => {
+    if (!pathname || pathname.startsWith('/admin')) return;
+
+    try {
+      let visitorId = localStorage.getItem('emyris_vid');
+      if (!visitorId) {
+        visitorId = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem('emyris_vid', visitorId);
+      }
+      let sessionId = sessionStorage.getItem('emyris_sid');
+      if (!sessionId) {
+        sessionId = 's_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem('emyris_sid', sessionId);
+      }
+
+      const params = new URLSearchParams(search);
+      fetch('/api/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          visitorId,
+          sessionId,
+          path: pathname,
+          referrer: document.referrer || '',
+          utmSource: params.get('utm_source') || '',
+          utmMedium: params.get('utm_medium') || '',
+          utmCampaign: params.get('utm_campaign') || '',
+          screenSize: `${window.screen?.width || 0}x${window.screen?.height || 0}`
+        })
+      }).catch(() => {});
+    } catch (e) {
+      // Ignore storage or network errors
+    }
+  }, [pathname, search]);
+
+  return null;
+}
+
 function App() {
   const { siteData } = useContext(AppContext);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -818,6 +860,7 @@ function App() {
   return (
     <Router>
       <ScrollToTop />
+      <PageTracker />
       <CopyProofShield />
       <nav className="navbar" style={navStyle}>
         <Link to="/" className="logo" style={linkStyle} onClick={closeMenu}>

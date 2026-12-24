@@ -268,6 +268,10 @@ function Admin() {
   const [careers, setCareers] = useState([]);
   const [submissions, setSubmissions] = useState([]);
   const [conferenceVisitors, setConferenceVisitors] = useState([]);
+  const [analyticsData, setAnalyticsData] = useState(null);
+  const [analyticsDays, setAnalyticsDays] = useState(30);
+  const [analyticsIncludeBots, setAnalyticsIncludeBots] = useState(false);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [selectedVisitors, setSelectedVisitors] = useState([]);
   const [editingVisitorId, setEditingVisitorId] = useState(null);
   const [editVisitorData, setEditVisitorData] = useState({});
@@ -555,6 +559,9 @@ function Admin() {
       if (visData.success) {
         setConferenceVisitors(visData.visitors);
       }
+
+      // Visitor Analytics
+      await fetchAnalytics(analyticsDays, analyticsIncludeBots);
     } catch (err) {
       console.warn("Could not load data from backend server, falling back to LocalStorage:", err);
       setInquiries(JSON.parse(localStorage.getItem('emyrisInquiries') || '[]'));
@@ -562,6 +569,49 @@ function Admin() {
     } finally {
       setLoadingList(false);
     }
+  };
+
+  const fetchAnalytics = async (days = analyticsDays, includeBots = analyticsIncludeBots) => {
+    setAnalyticsLoading(true);
+    try {
+      const res = await adminFetch(`/api/admin/analytics?days=${days}&includeBots=${includeBots}`);
+      const data = await res.json();
+      if (data.success) {
+        setAnalyticsData(data);
+      }
+    } catch (err) {
+      console.warn('Could not load analytics:', err);
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  };
+
+  const exportAnalyticsCsv = () => {
+    if (!analyticsData?.recentVisits?.length) return;
+    const headers = ['DateTime', 'Page', 'Country', 'City', 'Organization/ISP', 'Device', 'Browser', 'OS', 'Referrer', 'UTM Source', 'UTM Campaign', 'Visitor ID', 'Visits'];
+    const rows = analyticsData.recentVisits.map(v => [
+      new Date(v.createdAt).toLocaleString(),
+      v.path || '/',
+      v.country || '',
+      v.city || '',
+      v.org || '',
+      v.deviceType || '',
+      v.browser || '',
+      v.os || '',
+      v.referrer || 'Direct',
+      v.utmSource || '',
+      v.utmCampaign || '',
+      v.visitorId || '',
+      v.visitorTotalVisits || 1
+    ].map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','));
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `emyris-visitor-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleLoginSubmit = async (e) => {
@@ -1785,6 +1835,9 @@ function Admin() {
           <li className={activeTab === 'ConferenceVisitors' ? 'active' : ''} onClick={() => setActiveTab('ConferenceVisitors')}>
             Conference Visitors ({conferenceVisitors.length})
           </li>
+          <li className={activeTab === 'Analytics' ? 'active' : ''} onClick={() => { setActiveTab('Analytics'); fetchAnalytics(analyticsDays, analyticsIncludeBots); }}>
+            📊 Visitor Analytics
+          </li>
         </ul>
         <button className="btn-outline" style={{ marginTop: 'auto', alignSelf: 'stretch' }} onClick={handleLogout}>
           Log Out
@@ -1795,6 +1848,191 @@ function Admin() {
       <div className="admin-content glass">
         
         {/* TABS */}
+
+        {/* Visitor Analytics */}
+        {activeTab === 'Analytics' && (
+          <div className="admin-section">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '1.25rem' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>📊 Website Visitor Analytics</h3>
+                <span style={{ fontSize: '0.84rem', color: '#64748b' }}>
+                  First-party traffic, locations, networks/organizations, sources, and live visitor activity.
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <select
+                  value={analyticsDays}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    setAnalyticsDays(val);
+                    fetchAnalytics(val, analyticsIncludeBots);
+                  }}
+                  style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                >
+                  <option value={7}>Last 7 Days</option>
+                  <option value={30}>Last 30 Days</option>
+                  <option value={90}>Last 90 Days</option>
+                  <option value={0}>All Time</option>
+                </select>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.84rem', color: '#475569', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={analyticsIncludeBots}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setAnalyticsIncludeBots(checked);
+                      fetchAnalytics(analyticsDays, checked);
+                    }}
+                  />
+                  Include Bots
+                </label>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => fetchAnalytics(analyticsDays, analyticsIncludeBots)}
+                  style={{ padding: '7px 14px', fontSize: '0.84rem' }}
+                >
+                  {analyticsLoading ? 'Refreshing...' : '↻ Refresh'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={exportAnalyticsCsv}
+                  disabled={!analyticsData?.recentVisits?.length}
+                  style={{ padding: '7px 14px', fontSize: '0.84rem', background: '#0284c7' }}
+                >
+                  ⬇ Export CSV
+                </button>
+              </div>
+            </div>
+
+            {!analyticsData ? (
+              <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+                {analyticsLoading ? 'Loading visitor analytics...' : 'No analytics data loaded yet. Click Refresh.'}
+              </div>
+            ) : (
+              <>
+                {/* KPI Cards */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '1.5rem' }}>
+                  {[
+                    { label: 'Total Page Views', value: analyticsData.summary.totalViews, sub: `Today: ${analyticsData.summary.todayViews}`, color: '#1e3a8a' },
+                    { label: 'Unique Visitors', value: analyticsData.summary.uniqueVisitors, sub: `Today: ${analyticsData.summary.todayUnique}`, color: '#0284c7' },
+                    { label: 'Returning Visitors', value: analyticsData.summary.returningVisitors, sub: '2+ page views', color: '#0d9488' },
+                    { label: 'Captured Leads', value: analyticsData.summary.totalLeads, sub: `Inq: ${analyticsData.summary.leadBreakdown.inquiries} · Sub: ${analyticsData.summary.leadBreakdown.submissions} · Conf: ${analyticsData.summary.leadBreakdown.conferenceVisitors}`, color: '#7c3aed' }
+                  ].map((kpi, i) => (
+                    <div key={i} className="glass" style={{ padding: '1rem 1.1rem', borderRadius: '10px', borderLeft: `4px solid ${kpi.color}`, background: '#ffffff' }}>
+                      <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '600', textTransform: 'uppercase' }}>{kpi.label}</div>
+                      <div style={{ fontSize: '1.75rem', fontWeight: '800', color: kpi.color, margin: '4px 0' }}>{kpi.value}</div>
+                      <div style={{ fontSize: '0.76rem', color: '#475569' }}>{kpi.sub}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Daily Traffic Trend */}
+                <div className="glass" style={{ padding: '1.15rem', borderRadius: '10px', background: '#ffffff', marginBottom: '1.5rem' }}>
+                  <h4 style={{ margin: '0 0 12px', fontSize: '0.98rem', color: '#0f172a' }}>Daily Traffic Trend</h4>
+                  {analyticsData.dailyTrend.length === 0 ? (
+                    <div style={{ color: '#94a3b8', fontSize: '0.86rem' }}>No visits recorded in this period yet.</div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', height: '140px', overflowX: 'auto', paddingBottom: '6px' }}>
+                      {(() => {
+                        const maxViews = Math.max(...analyticsData.dailyTrend.map(d => d.views), 1);
+                        return analyticsData.dailyTrend.map((d, idx) => {
+                          const pct = Math.max(8, Math.round((d.views / maxViews) * 100));
+                          return (
+                            <div
+                              key={idx}
+                              title={`${d.date}: ${d.views} views (${d.uniqueVisitors} unique)`}
+                              style={{ flex: '1 0 24px', maxWidth: '48px', display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}
+                            >
+                              <span style={{ fontSize: '0.68rem', color: '#475569', marginBottom: '2px' }}>{d.views}</span>
+                              <div style={{ width: '100%', height: `${pct}%`, background: 'linear-gradient(180deg, #0284c7, #1e3a8a)', borderRadius: '4px 4px 0 0' }} />
+                              <span style={{ fontSize: '0.65rem', color: '#64748b', marginTop: '4px', whiteSpace: 'nowrap' }}>{d.date.slice(5)}</span>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  )}
+                </div>
+
+                {/* Breakdown Grids */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px', marginBottom: '1.5rem' }}>
+                  {[
+                    { title: 'Top Pages Visited', items: analyticsData.topPages, empty: 'No page views yet' },
+                    { title: 'Traffic Sources & UTM', items: analyticsData.topReferrers, empty: 'No referrers yet' },
+                    { title: 'Top Locations', items: analyticsData.topLocations, empty: 'No location data yet' },
+                    { title: 'Networks / Organizations (ISP)', items: analyticsData.topOrganizations, empty: 'Public IP orgs appear on live domain' },
+                    { title: 'Devices', items: analyticsData.devices, empty: 'No device data yet' },
+                    { title: 'Browsers', items: analyticsData.browsers, empty: 'No browser data yet' }
+                  ].map((panel, pIdx) => (
+                    <div key={pIdx} className="glass" style={{ padding: '1rem 1.15rem', borderRadius: '10px', background: '#ffffff' }}>
+                      <h4 style={{ margin: '0 0 10px', fontSize: '0.94rem', color: '#0f172a', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>{panel.title}</h4>
+                      {panel.items.length === 0 ? (
+                        <div style={{ fontSize: '0.82rem', color: '#94a3b8' }}>{panel.empty}</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          {panel.items.map((item, idx) => (
+                            <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.84rem', gap: '8px' }}>
+                              <span style={{ color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.name}>{item.name}</span>
+                              <span style={{ fontWeight: '700', color: '#0284c7', background: '#e0f2fe', padding: '1px 8px', borderRadius: '999px', fontSize: '0.78rem' }}>{item.count}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Recent Visitors Table */}
+                <div className="glass" style={{ padding: '1.15rem', borderRadius: '10px', background: '#ffffff' }}>
+                  <h4 style={{ margin: '0 0 10px', fontSize: '0.98rem', color: '#0f172a' }}>Recent Visitors (Latest 100)</h4>
+                  <div style={{ width: '100%', overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                    <table style={{ width: '100%', minWidth: '860px', borderCollapse: 'collapse', fontSize: '0.83rem', textAlign: 'left' }}>
+                      <thead style={{ background: '#1e3a8a', color: '#ffffff' }}>
+                        <tr>
+                          <th style={{ padding: '9px 10px' }}>Time</th>
+                          <th style={{ padding: '9px 10px' }}>Page</th>
+                          <th style={{ padding: '9px 10px' }}>Location</th>
+                          <th style={{ padding: '9px 10px' }}>Network / Organization</th>
+                          <th style={{ padding: '9px 10px' }}>Device & Browser</th>
+                          <th style={{ padding: '9px 10px' }}>Source / UTM</th>
+                          <th style={{ padding: '9px 10px' }}>Visitor</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {analyticsData.recentVisits.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} style={{ padding: '18px', textAlign: 'center', color: '#94a3b8' }}>No recent visits recorded yet.</td>
+                          </tr>
+                        ) : (
+                          analyticsData.recentVisits.map((v, idx) => (
+                            <tr key={v.id || idx} style={{ background: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                              <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: '#475569' }}>{new Date(v.createdAt).toLocaleString()}</td>
+                              <td style={{ padding: '8px 10px', fontWeight: '600', color: '#0f172a' }}>{v.path}</td>
+                              <td style={{ padding: '8px 10px', color: '#334155' }}>{[v.city, v.country].filter(Boolean).join(', ') || 'Unknown'}</td>
+                              <td style={{ padding: '8px 10px', color: '#334155' }}>{v.org || '—'}</td>
+                              <td style={{ padding: '8px 10px', color: '#475569' }}>{v.deviceType} · {v.browser} ({v.os})</td>
+                              <td style={{ padding: '8px 10px', color: '#0284c7' }}>{v.utmSource ? `${v.utmSource}${v.utmCampaign ? ` / ${v.utmCampaign}` : ''}` : (v.referrer || 'Direct')}</td>
+                              <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                                <span style={{ fontFamily: 'monospace', fontSize: '0.76rem', color: '#64748b' }}>{String(v.visitorId || '').slice(0, 10)}</span>
+                                {v.visitorTotalVisits > 1 && (
+                                  <span style={{ marginLeft: '6px', background: '#dcfce7', color: '#166534', padding: '1px 6px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: '700' }}>
+                                    {v.visitorTotalVisits}×
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         
         {/* Profile Control */}
         {activeTab === 'Profile' && (
