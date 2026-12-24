@@ -257,7 +257,7 @@ const formatDateToDisplay = (dateVal) => {
 
 function Admin() {
   const { siteData, updateSiteData, saveConfigToServer, refreshConfig } = useContext(AppContext);
-  const [activeTab, setActiveTab] = useState('Profile');
+  const [activeTab, setActiveTab] = useState('Analytics');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [adminCreds, setAdminCreds] = useState({ adminId: '', password: '' });
   const [loginError, setLoginError] = useState('');
@@ -1807,37 +1807,46 @@ function Admin() {
       
       {/* Sidebar Navigation */}
       <div className="admin-sidebar glass">
-        <h2>Admin Panel</h2>
+        <h2>🛡️ Emyris Admin</h2>
         <ul>
-          <li className={activeTab === 'Profile' ? 'active' : ''} onClick={() => setActiveTab('Profile')}>Company Profile</li>
-          <li className={activeTab === 'Branding' ? 'active' : ''} onClick={() => setActiveTab('Branding')}>Header & Footer</li>
-          <li className={activeTab === 'Socials' ? 'active' : ''} onClick={() => setActiveTab('Socials')}>Social Sites</li>
-          <li className={activeTab === 'Slides' ? 'active' : ''} onClick={() => setActiveTab('Slides')}>Home Slider</li>
-          <li className={activeTab === 'Discover' ? 'active' : ''} onClick={() => setActiveTab('Discover')}>Discover</li>
-          <li className={activeTab === 'Offerings' ? 'active' : ''} onClick={() => setActiveTab('Offerings')}>Offerings</li>
-          <li className={activeTab === 'Services' ? 'active' : ''} onClick={() => setActiveTab('Services')}>Services</li>
-          <li className={activeTab === 'Testimonials' ? 'active' : ''} onClick={() => setActiveTab('Testimonials')}>Testimonials</li>
-          <li className={activeTab === 'Markets' ? 'active' : ''} onClick={() => setActiveTab('Markets')}>Presence Markets</li>
-          <li className={activeTab === 'Logistics' ? 'active' : ''} onClick={() => setActiveTab('Logistics')}>Logistic Partners</li>
-          <li className={activeTab === 'Advisors' ? 'active' : ''} onClick={() => setActiveTab('Advisors')}>Our Advisors</li>
-          <li className={activeTab === 'Doctors' ? 'active' : ''} onClick={() => setActiveTab('Doctors')}>Our Doctors</li>
-          <li className={activeTab === 'Enhancers' ? 'active' : ''} onClick={() => setActiveTab('Enhancers')}>Business Enhancers</li>
-          <li className={activeTab === 'Blogs' ? 'active' : ''} onClick={() => setActiveTab('Blogs')}>Blog Posts</li>
+          <div className="admin-nav-group">Analytics &amp; Leads</div>
+          <li className={activeTab === 'Analytics' ? 'active' : ''} onClick={() => { setActiveTab('Analytics'); fetchAnalytics(analyticsDays, analyticsIncludeBots); }}>
+            <span>📊 Visitor Analytics</span>
+          </li>
           <li className={activeTab === 'Inquiries' ? 'active' : ''} onClick={() => setActiveTab('Inquiries')}>
-            Inquiries Inbox ({inquiries.length})
+            <span>📩 Inquiries Inbox</span>
+            <span className="admin-badge">{inquiries.length}</span>
           </li>
           <li className={activeTab === 'Submissions' ? 'active' : ''} onClick={() => setActiveTab('Submissions')}>
-            Service Submissions ({submissions.length})
+            <span>📋 Service Submissions</span>
+            <span className="admin-badge">{submissions.length}</span>
           </li>
           <li className={activeTab === 'Careers' ? 'active' : ''} onClick={() => setActiveTab('Careers')}>
-            Applications ({careers.length})
+            <span>💼 Applications</span>
+            <span className="admin-badge">{careers.length}</span>
           </li>
           <li className={activeTab === 'ConferenceVisitors' ? 'active' : ''} onClick={() => setActiveTab('ConferenceVisitors')}>
-            Conference Visitors ({conferenceVisitors.length})
+            <span>🏥 Conference Visitors</span>
+            <span className="admin-badge">{conferenceVisitors.length}</span>
           </li>
-          <li className={activeTab === 'Analytics' ? 'active' : ''} onClick={() => { setActiveTab('Analytics'); fetchAnalytics(analyticsDays, analyticsIncludeBots); }}>
-            📊 Visitor Analytics
-          </li>
+
+          <div className="admin-nav-group">Website Content</div>
+          <li className={activeTab === 'Slides' ? 'active' : ''} onClick={() => setActiveTab('Slides')}><span>🖼️ Home Slider</span></li>
+          <li className={activeTab === 'Discover' ? 'active' : ''} onClick={() => setActiveTab('Discover')}><span>🔍 Discover</span></li>
+          <li className={activeTab === 'Offerings' ? 'active' : ''} onClick={() => setActiveTab('Offerings')}><span>💊 Offerings</span></li>
+          <li className={activeTab === 'Services' ? 'active' : ''} onClick={() => setActiveTab('Services')}><span>🩺 Services</span></li>
+          <li className={activeTab === 'Blogs' ? 'active' : ''} onClick={() => setActiveTab('Blogs')}><span>📝 Blog Posts</span></li>
+          <li className={activeTab === 'Testimonials' ? 'active' : ''} onClick={() => setActiveTab('Testimonials')}><span>💬 Testimonials</span></li>
+
+          <div className="admin-nav-group">Company &amp; Network</div>
+          <li className={activeTab === 'Profile' ? 'active' : ''} onClick={() => setActiveTab('Profile')}><span>🏢 Company Profile</span></li>
+          <li className={activeTab === 'Branding' ? 'active' : ''} onClick={() => setActiveTab('Branding')}><span>🎨 Header &amp; Footer</span></li>
+          <li className={activeTab === 'Socials' ? 'active' : ''} onClick={() => setActiveTab('Socials')}><span>🌐 Social Sites</span></li>
+          <li className={activeTab === 'Markets' ? 'active' : ''} onClick={() => setActiveTab('Markets')}><span>🗺️ Presence Markets</span></li>
+          <li className={activeTab === 'Logistics' ? 'active' : ''} onClick={() => setActiveTab('Logistics')}><span>🚚 Logistic Partners</span></li>
+          <li className={activeTab === 'Advisors' ? 'active' : ''} onClick={() => setActiveTab('Advisors')}><span>🎓 Our Advisors</span></li>
+          <li className={activeTab === 'Doctors' ? 'active' : ''} onClick={() => setActiveTab('Doctors')}><span>👨‍⚕️ Our Doctors</span></li>
+          <li className={activeTab === 'Enhancers' ? 'active' : ''} onClick={() => setActiveTab('Enhancers')}><span>🚀 Business Enhancers</span></li>
         </ul>
         <button className="btn-outline" style={{ marginTop: 'auto', alignSelf: 'stretch' }} onClick={handleLogout}>
           Log Out
