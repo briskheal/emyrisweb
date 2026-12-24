@@ -2413,6 +2413,38 @@ app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
   }
 });
 
+app.post('/api/admin/analytics/bulk-delete', requireAdmin, async (req, res) => {
+  try {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ success: false, error: 'No visit IDs provided.' });
+    }
+    if (dbEnabled && PageVisit) {
+      await PageVisit.destroy({ where: { id: ids } });
+    } else {
+      const idSet = new Set(ids.map(String));
+      inMemoryPageVisits = inMemoryPageVisits.filter(v => !idSet.has(String(v.id)));
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/admin/analytics/:id', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (dbEnabled && PageVisit) {
+      await PageVisit.destroy({ where: { id } });
+    } else {
+      inMemoryPageVisits = inMemoryPageVisits.filter(v => String(v.id) !== String(id));
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.delete('/api/admin/analytics', requireAdmin, async (req, res) => {
   try {
     if (dbEnabled && PageVisit) {

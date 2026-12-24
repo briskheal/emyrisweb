@@ -272,6 +272,7 @@ function Admin() {
   const [analyticsDays, setAnalyticsDays] = useState(30);
   const [analyticsIncludeBots, setAnalyticsIncludeBots] = useState(false);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [selectedVisits, setSelectedVisits] = useState([]);
   const [selectedVisitors, setSelectedVisitors] = useState([]);
   const [editingVisitorId, setEditingVisitorId] = useState(null);
   const [editVisitorData, setEditVisitorData] = useState({});
@@ -612,6 +613,53 @@ function Admin() {
     a.download = `emyris-visitor-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const deleteVisit = async (id) => {
+    if (!window.confirm('Delete this visitor record?')) return;
+    try {
+      const res = await adminFetch(`/api/admin/analytics/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        setSelectedVisits(prev => prev.filter(vId => vId !== id));
+        fetchAnalytics(analyticsDays, analyticsIncludeBots);
+      }
+    } catch (err) {
+      console.error('Failed to delete visit:', err);
+    }
+  };
+
+  const bulkDeleteVisits = async () => {
+    if (!selectedVisits.length) return;
+    if (!window.confirm(`Delete ${selectedVisits.length} selected visitor record(s)?`)) return;
+    try {
+      const res = await adminFetch('/api/admin/analytics/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedVisits })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSelectedVisits([]);
+        fetchAnalytics(analyticsDays, analyticsIncludeBots);
+      }
+    } catch (err) {
+      console.error('Failed to bulk delete visits:', err);
+    }
+  };
+
+  const clearAllAnalytics = async () => {
+    if (!window.confirm('Are you sure you want to clear ALL saved visitor analytics records? This cannot be undone.')) return;
+    try {
+      const res = await adminFetch('/api/admin/analytics', { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        setSelectedVisits([]);
+        fetchAnalytics(analyticsDays, analyticsIncludeBots);
+      }
+    } catch (err) {
+      console.error('Failed to clear analytics:', err);
+    }
   };
 
   const handleLoginSubmit = async (e) => {
@@ -1912,6 +1960,15 @@ function Admin() {
                 >
                   ⬇ Export CSV
                 </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={clearAllAnalytics}
+                  disabled={!analyticsData?.recentVisits?.length}
+                  style={{ padding: '7px 14px', fontSize: '0.84rem', background: '#dc2626' }}
+                >
+                  🗑 Clear All
+                </button>
               </div>
             </div>
 
@@ -1995,11 +2052,30 @@ function Admin() {
 
                 {/* Recent Visitors Table */}
                 <div className="glass" style={{ padding: '1.15rem', borderRadius: '10px', background: '#ffffff' }}>
-                  <h4 style={{ margin: '0 0 10px', fontSize: '0.98rem', color: '#0f172a' }}>Recent Visitors (Latest 100)</h4>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                    <h4 style={{ margin: 0, fontSize: '0.98rem', color: '#0f172a' }}>Recent Visitors (Latest 100)</h4>
+                    {selectedVisits.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={bulkDeleteVisits}
+                        style={{ padding: '6px 12px', fontSize: '0.82rem', background: '#dc2626' }}
+                      >
+                        🗑 Delete Selected ({selectedVisits.length})
+                      </button>
+                    )}
+                  </div>
                   <div style={{ width: '100%', overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
-                    <table style={{ width: '100%', minWidth: '860px', borderCollapse: 'collapse', fontSize: '0.83rem', textAlign: 'left' }}>
+                    <table style={{ width: '100%', minWidth: '920px', borderCollapse: 'collapse', fontSize: '0.83rem', textAlign: 'left' }}>
                       <thead style={{ background: '#1e3a8a', color: '#ffffff' }}>
                         <tr>
+                          <th style={{ padding: '9px 10px', width: '36px', textAlign: 'center' }}>
+                            <input
+                              type="checkbox"
+                              checked={analyticsData.recentVisits.length > 0 && selectedVisits.length === analyticsData.recentVisits.length}
+                              onChange={(e) => setSelectedVisits(e.target.checked ? analyticsData.recentVisits.map(v => v.id) : [])}
+                            />
+                          </th>
                           <th style={{ padding: '9px 10px' }}>Time</th>
                           <th style={{ padding: '9px 10px' }}>Page</th>
                           <th style={{ padding: '9px 10px' }}>Location</th>
@@ -2007,16 +2083,27 @@ function Admin() {
                           <th style={{ padding: '9px 10px' }}>Device & Browser</th>
                           <th style={{ padding: '9px 10px' }}>Source / UTM</th>
                           <th style={{ padding: '9px 10px' }}>Visitor</th>
+                          <th style={{ padding: '9px 10px', textAlign: 'center' }}>Action</th>
                         </tr>
                       </thead>
                       <tbody>
                         {analyticsData.recentVisits.length === 0 ? (
                           <tr>
-                            <td colSpan={7} style={{ padding: '18px', textAlign: 'center', color: '#94a3b8' }}>No recent visits recorded yet.</td>
+                            <td colSpan={9} style={{ padding: '18px', textAlign: 'center', color: '#94a3b8' }}>No recent visits recorded yet.</td>
                           </tr>
                         ) : (
                           analyticsData.recentVisits.map((v, idx) => (
                             <tr key={v.id || idx} style={{ background: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                              <td style={{ padding: '8px 10px', textAlign: 'center' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={selectedVisits.includes(v.id)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) setSelectedVisits(prev => [...prev, v.id]);
+                                    else setSelectedVisits(prev => prev.filter(id => id !== v.id));
+                                  }}
+                                />
+                              </td>
                               <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: '#475569' }}>{new Date(v.createdAt).toLocaleString()}</td>
                               <td style={{ padding: '8px 10px', fontWeight: '600', color: '#0f172a' }}>{v.path}</td>
                               <td style={{ padding: '8px 10px', color: '#334155' }}>{[v.city, v.country].filter(Boolean).join(', ') || 'Unknown'}</td>
@@ -2030,6 +2117,16 @@ function Admin() {
                                     {v.visitorTotalVisits}×
                                   </span>
                                 )}
+                              </td>
+                              <td style={{ padding: '8px 10px', textAlign: 'center' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteVisit(v.id)}
+                                  title="Delete this visit"
+                                  style={{ background: 'transparent', border: 'none', color: '#dc2626', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem' }}
+                                >
+                                  ✕ Delete
+                                </button>
                               </td>
                             </tr>
                           ))
