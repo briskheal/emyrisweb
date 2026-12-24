@@ -380,13 +380,13 @@ function DiscoverSubpage() {
                       <h4 style={{ margin: 0, color: 'var(--primary)', fontSize: '1.3rem', fontWeight: '800' }}>
                         {activeHub.name}
                       </h4>
-                      <span className="btn" style={{ 
-                        padding: '0.2rem 0.6rem', 
+                      <span style={{ 
+                        padding: '0.25rem 0.65rem', 
                         fontSize: '0.75rem', 
                         borderRadius: '6px', 
-                        background: 'rgba(217, 119, 6, 0.1)', 
-                        color: 'var(--secondary)',
-                        border: '1px solid rgba(217, 119, 6, 0.2)',
+                        background: '#e0f2fe', 
+                        color: '#0369a1',
+                        border: '1px solid #bae6fd',
                         display: 'inline-block',
                         marginTop: '0.3rem',
                         fontWeight: '700',
