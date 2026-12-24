@@ -35,7 +35,7 @@ function Contact() {
       const res = await fetch('/api/inquiries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formData, captchaToken })
+        body: JSON.stringify({ ...formData, captchaToken, visitorId: localStorage.getItem('emyris_vid') || '' })
       });
       const data = await res.json();
       if (data.success) {

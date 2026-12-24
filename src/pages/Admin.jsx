@@ -3307,6 +3307,14 @@ function Admin() {
                         <td style={{ padding: '12px' }}>
                           <div>{inq.email}</div>
                           <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{inq.phone}</div>
+                          {(inq.ip || inq.city || inq.country || inq.org) && (
+                            <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '4px' }}>
+                              📍 {[inq.city, inq.country].filter(Boolean).join(', ') || 'Unknown'}
+                              {inq.org ? ` · ${inq.org}` : ''}
+                              {inq.deviceType ? ` · ${inq.deviceType}/${inq.browser || ''}` : ''}
+                              {inq.ip ? ` · ${inq.ip}` : ''}
+                            </div>
+                          )}
                         </td>
                         <td style={{ padding: '12px' }}><span className="glass" style={{ padding: '4px 8px', fontSize: '0.8rem', color: 'var(--primary)' }}>{inq.offering || 'General'}</span></td>
                         <td style={{ padding: '12px', fontSize: '0.9rem', maxWidth: '250px' }}>{inq.message}</td>
@@ -3402,6 +3410,14 @@ function Admin() {
                         <td style={{ padding: '12px' }}>
                           <div>{sub.email}</div>
                           <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{sub.phone}</div>
+                          {(sub.ip || sub.city || sub.country || sub.org) && (
+                            <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '4px' }}>
+                              📍 {[sub.city, sub.country].filter(Boolean).join(', ') || 'Unknown'}
+                              {sub.org ? ` · ${sub.org}` : ''}
+                              {sub.deviceType ? ` · ${sub.deviceType}/${sub.browser || ''}` : ''}
+                              {sub.ip ? ` · ${sub.ip}` : ''}
+                            </div>
+                          )}
                         </td>
                         <td style={{ padding: '12px' }}><span className="glass" style={{ padding: '4px 8px', fontSize: '0.8rem', color: 'var(--primary)' }}>{sub.servicePage || 'N/A'}</span></td>
                         <td style={{ padding: '12px', fontSize: '0.9rem', maxWidth: '250px' }}>

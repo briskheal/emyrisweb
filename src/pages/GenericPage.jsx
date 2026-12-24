@@ -406,7 +406,7 @@ function InquiryModal({ offering, onClose }) {
       await fetch('/api/inquiries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, offering, captchaToken }),
+        body: JSON.stringify({ ...form, offering, captchaToken, visitorId: localStorage.getItem('emyris_vid') || '' }),
       });
       setSent(true);
     } catch {

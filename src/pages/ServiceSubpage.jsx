@@ -43,6 +43,7 @@ function ServiceSubpage() {
     submitData.append('servicePage', pageId);
     submitData.append('fax', formData.fax); // Send honeypot to server
     submitData.append('captchaToken', captchaToken);
+    submitData.append('visitorId', localStorage.getItem('emyris_vid') || '');
     if (file) {
       submitData.append('attachment', file);
     }

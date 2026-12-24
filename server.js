@@ -270,6 +270,13 @@ if (dbEnabled && sequelize) {
     email: { type: DataTypes.STRING, allowNull: false },
     phone: { type: DataTypes.STRING, allowNull: true },
     offering: { type: DataTypes.STRING, allowNull: true },
+    ip: { type: DataTypes.STRING, allowNull: true },
+    country: { type: DataTypes.STRING, allowNull: true },
+    city: { type: DataTypes.STRING, allowNull: true },
+    org: { type: DataTypes.STRING, allowNull: true },
+    deviceType: { type: DataTypes.STRING, allowNull: true },
+    browser: { type: DataTypes.STRING, allowNull: true },
+    visitorId: { type: DataTypes.STRING, allowNull: true },
     message: { type: DataTypes.TEXT, allowNull: false },
     status: { type: DataTypes.STRING, defaultValue: 'pending' }
   });
@@ -302,6 +309,13 @@ if (dbEnabled && sequelize) {
     attachmentData: { type: DataTypes.TEXT, allowNull: true },
     attachmentFileName: { type: DataTypes.STRING, allowNull: true },
     attachmentFileType: { type: DataTypes.STRING, allowNull: true },
+    ip: { type: DataTypes.STRING, allowNull: true },
+    country: { type: DataTypes.STRING, allowNull: true },
+    city: { type: DataTypes.STRING, allowNull: true },
+    org: { type: DataTypes.STRING, allowNull: true },
+    deviceType: { type: DataTypes.STRING, allowNull: true },
+    browser: { type: DataTypes.STRING, allowNull: true },
+    visitorId: { type: DataTypes.STRING, allowNull: true },
     status: { type: DataTypes.STRING, defaultValue: 'pending' }
   });
 
@@ -1273,7 +1287,7 @@ app.get('/api/test-email', requireAdmin, async (req, res) => {
 });
 
 app.post('/api/inquiries', formLimiter, async (req, res) => {
-  const { name, email, phone, offering, message, captchaToken, fax } = req.body;
+  const { name, email, phone, offering, message, captchaToken, fax, visitorId } = req.body;
   // Honeypot check: If the hidden 'fax' field is filled out, it's an automated bot.
   if (fax) {
     console.warn(`Spam bot caught by honeypot on /api/inquiries from ${req.ip}`);
@@ -1284,6 +1298,14 @@ app.post('/api/inquiries', formLimiter, async (req, res) => {
     return res.status(400).json({ success: false, error: 'Name, email, and message are required.' });
   }
 
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+    if (req.file) { try { fs.unlinkSync(req.file.path); } catch (e) {} }
+    return res.status(400).json({ success: false, error: 'Please enter a valid email address.' });
+  }
+  if (phone && String(phone).replace(/\D/g, '').length < 10) {
+    if (req.file) { try { fs.unlinkSync(req.file.path); } catch (e) {} }
+    return res.status(400).json({ success: false, error: 'Please enter a valid phone number (at least 10 digits).' });
+  }
   // Deep bot text validation
   const botCheck = deepBotCheck({ name, email, message });
   if (botCheck.isSpam) {
@@ -1298,10 +1320,18 @@ app.post('/api/inquiries', formLimiter, async (req, res) => {
 
   try {
     if (dbEnabled) {
-      const newInquiry = await Inquiry.create({ name, email, phone, offering, message });
+      const ip = getClientIp(req);
+      const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
+      const geo = await lookupIpGeo(ip, req.headers);
+      const senderMeta = { ip: ip.slice(0, 64), country: geo.country || 'Unknown', city: geo.city || '', org: geo.org || '', deviceType: uaInfo.deviceType, browser: uaInfo.browser, visitorId: visitorId ? String(visitorId).slice(0, 80) : null };
+      const newInquiry = await Inquiry.create({ name, email, phone, offering, message, ...senderMeta });
       res.json({ success: true, inquiry: newInquiry });
     } else {
-      const newInquiry = { id: Date.now(), name, email, phone, offering, message, status: 'pending', createdAt: new Date() };
+      const ip = getClientIp(req);
+      const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
+      const geo = await lookupIpGeo(ip, req.headers);
+      const senderMeta = { ip: ip.slice(0, 64), country: geo.country || 'Unknown', city: geo.city || '', org: geo.org || '', deviceType: uaInfo.deviceType, browser: uaInfo.browser, visitorId: visitorId ? String(visitorId).slice(0, 80) : null };
+      const newInquiry = { id: Date.now(), name, email, phone, offering, message, ...senderMeta, status: 'pending', createdAt: new Date() };
       inMemoryInquiries.push(newInquiry);
       res.json({ success: true, inquiry: newInquiry });
     }
@@ -1692,6 +1722,14 @@ app.post('/api/careers', formLimiter, upload.single('resume'), async (req, res) 
     return res.status(400).json({ success: false, error: 'Name, email, and position are required.' });
   }
 
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+    if (req.file) { try { fs.unlinkSync(req.file.path); } catch (e) {} }
+    return res.status(400).json({ success: false, error: 'Please enter a valid email address.' });
+  }
+  if (phone && String(phone).replace(/\D/g, '').length < 10) {
+    if (req.file) { try { fs.unlinkSync(req.file.path); } catch (e) {} }
+    return res.status(400).json({ success: false, error: 'Please enter a valid phone number (at least 10 digits).' });
+  }
   // Deep bot text validation
   const botCheck = deepBotCheck({ name, email, message: message || '' });
   if (botCheck.isSpam) {
@@ -1765,7 +1803,7 @@ app.post('/api/careers', formLimiter, upload.single('resume'), async (req, res) 
 
 // Submit Form (for Services Pages)
 app.post('/api/submissions', formLimiter, upload.single('attachment'), async (req, res) => {
-  const { name, email, subject, phone, message, servicePage, captchaToken, fax } = req.body;
+  const { name, email, subject, phone, message, servicePage, captchaToken, fax, visitorId } = req.body;
 
   // Honeypot check
   if (fax) {
@@ -1781,6 +1819,14 @@ app.post('/api/submissions', formLimiter, upload.single('attachment'), async (re
     return res.status(400).json({ success: false, error: 'Name, email, and message are required.' });
   }
 
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+    if (req.file) { try { fs.unlinkSync(req.file.path); } catch (e) {} }
+    return res.status(400).json({ success: false, error: 'Please enter a valid email address.' });
+  }
+  if (phone && String(phone).replace(/\D/g, '').length < 10) {
+    if (req.file) { try { fs.unlinkSync(req.file.path); } catch (e) {} }
+    return res.status(400).json({ success: false, error: 'Please enter a valid phone number (at least 10 digits).' });
+  }
   // Deep bot text validation
   const botCheck = deepBotCheck({ name, email, message });
   if (botCheck.isSpam) {
@@ -1813,10 +1859,18 @@ app.post('/api/submissions', formLimiter, upload.single('attachment'), async (re
 
   try {
     if (dbEnabled) {
-      const newSubmission = await FormSubmission.create({ name, email, subject, phone, message, servicePage, attachmentData, attachmentFileName, attachmentFileType });
+      const ip = getClientIp(req);
+      const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
+      const geo = await lookupIpGeo(ip, req.headers);
+      const senderMeta = { ip: ip.slice(0, 64), country: geo.country || 'Unknown', city: geo.city || '', org: geo.org || '', deviceType: uaInfo.deviceType, browser: uaInfo.browser, visitorId: visitorId ? String(visitorId).slice(0, 80) : null };
+      const newSubmission = await FormSubmission.create({ name, email, subject, phone, message, servicePage, attachmentData, attachmentFileName, attachmentFileType, ...senderMeta });
       res.json({ success: true, submission: { id: newSubmission.id, name: newSubmission.name, email: newSubmission.email } });
     } else {
-      const newSubmission = { id: Date.now(), name, email, subject, phone, message, servicePage, attachmentData, attachmentFileName, attachmentFileType, status: 'pending', createdAt: new Date() };
+      const ip = getClientIp(req);
+      const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
+      const geo = await lookupIpGeo(ip, req.headers);
+      const senderMeta = { ip: ip.slice(0, 64), country: geo.country || 'Unknown', city: geo.city || '', org: geo.org || '', deviceType: uaInfo.deviceType, browser: uaInfo.browser, visitorId: visitorId ? String(visitorId).slice(0, 80) : null };
+      const newSubmission = { id: Date.now(), name, email, subject, phone, message, servicePage, attachmentData, attachmentFileName, attachmentFileType, ...senderMeta, status: 'pending', createdAt: new Date() };
       inMemorySubmissions.push(newSubmission);
       res.json({ success: true, submission: { id: newSubmission.id, name: newSubmission.name, email: newSubmission.email } });
     }
