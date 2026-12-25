@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { useCompanyStats } from '../utils/companyStats';
 
 function Discover() {
   const [activeToggle, setActiveToggle] = useState('mission');
+  const { yearsOfExperience, yearsLabel } = useCompanyStats();
 
   const toggles = {
     mission: {
@@ -57,7 +59,7 @@ function Discover() {
           
           {/* Experience card */}
           <div className="glass" style={{ padding: '3rem', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center', background: 'linear-gradient(135deg, rgba(82, 203, 203, 0.05), rgba(14, 165, 233, 0.05))', border: '1px solid rgba(82, 203, 203, 0.15)', borderRadius: '24px' }}>
-            <span style={{ fontSize: '6rem', fontWeight: '800', color: 'var(--primary)', lineHeight: '1' }}>5+</span>
+            <span style={{ fontSize: '6rem', fontWeight: '800', color: 'var(--primary)', lineHeight: '1' }}>{yearsLabel}</span>
             <span style={{ fontSize: '1.5rem', fontWeight: '700', color: 'var(--text-light)', marginTop: '0.5rem', display: 'block' }}>Years of Experience</span>
             <span style={{ fontSize: '1rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>Delivering affordable and high-quality healthcare formulations in India.</span>
           </div>
@@ -66,7 +68,7 @@ function Discover() {
           <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
             <h3 style={{ color: 'var(--primary)', letterSpacing: '1.5px', textTransform: 'uppercase', fontWeight: '700', fontSize: '1rem', marginBottom: '0.5rem' }}>WHAT WE DO</h3>
             <h2 style={{ fontSize: '2.5rem', fontWeight: '800', marginBottom: '1.5rem', color: 'var(--text-light)', lineHeight: '1.2' }}>
-              We Have 5 Years <span style={{ color: 'var(--secondary)' }}>Experience</span>
+              We Have {yearsOfExperience} Years <span style={{ color: 'var(--secondary)' }}>Experience</span>
             </h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <p style={{ fontSize: '1.1rem', lineHeight: '1.8', color: 'var(--text-light)', fontWeight: '500', textAlign: 'justify' }}>

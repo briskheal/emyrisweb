@@ -19,6 +19,7 @@ import Terms from './pages/Terms';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import Disclaimer from './pages/Disclaimer';
 import CopyProofShield from './components/CopyProofShield';
+import { useCompanyStats, useSpinCounter, formatPatientsImpacted } from './utils/companyStats';
 
 const ConferenceCheckin = () => {
   const { siteData } = useContext(AppContext);
@@ -336,6 +337,11 @@ const ConferenceCheckin = () => {
 
 function Home() {
   const { siteData } = useContext(AppContext);
+  const { yearsLabel, patientsCount } = useCompanyStats();
+  const { displayValue: animatedPatients, elementRef: patientsStatRef } = useSpinCounter(patientsCount, {
+    offset: 800,
+    durationMs: 1400,
+  });
   const [currentSlide, setCurrentSlide] = useState(0);
   const [birthdayPerson, setBirthdayPerson] = useState(null);
 
@@ -482,7 +488,7 @@ function Home() {
       <section className="stats-section stats-section-dark">
         <div className="stats-grid">
           <div className="stat-card">
-            <div className="stat-number">5+</div>
+            <div className="stat-number">{yearsLabel}</div>
             <div className="stat-label">Years of Excellence</div>
             <div className="stat-desc">Serving high-quality medical formulations across India</div>
           </div>
@@ -497,7 +503,9 @@ function Home() {
             <div className="stat-desc">Priority channels for urgent ICU drug dispatch</div>
           </div>
           <div className="stat-card">
-            <div className="stat-number">10K+</div>
+            <div ref={patientsStatRef} className="stat-number" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {formatPatientsImpacted(animatedPatients)}
+            </div>
             <div className="stat-label">Patients Impacted</div>
             <div className="stat-desc">Providing affordable, life-saving therapies daily</div>
           </div>
