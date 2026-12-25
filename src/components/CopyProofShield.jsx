@@ -121,7 +121,7 @@ function CopyProofShield() {
       <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle"
         transform="rotate(-24 160 90)"
         font-family="Arial, sans-serif" font-size="13" font-weight="700"
-        fill="#002345" fill-opacity="0.045" letter-spacing="1.5">
+        fill="#ffffff" fill-opacity="0.07" stroke="#002345" stroke-opacity="0.06" stroke-width="0.6" letter-spacing="1.5">
         EMYRIS BIOLIFESCIENCES · emyrisbio.com
       </text>
     </svg>`
