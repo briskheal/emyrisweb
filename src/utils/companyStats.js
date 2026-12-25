@@ -141,7 +141,7 @@ export function useCompanyStats() {
  * Animates a number from (target - offset) up to target on each page opening
  * once the attached ref enters the viewport (or immediately if no ref/IO).
  */
-export function useSpinCounter(target, { offset = 800, durationMs = 1400 } = {}) {
+export function useSpinCounter(target, { offset = 800, durationMs = 1600 } = {}) {
   const startValue = Math.max(0, target - offset);
   const [displayValue, setDisplayValue] = useState(startValue);
   const [hasStarted, setHasStarted] = useState(false);
@@ -161,7 +161,8 @@ export function useSpinCounter(target, { offset = 800, durationMs = 1400 } = {})
           observer.disconnect();
         }
       },
-      { threshold: 0.2 }
+      // Wait until the number is well inside the viewport (not peeking below the banner)
+      { rootMargin: '0px 0px -22% 0px', threshold: 1.0 }
     );
 
     observer.observe(el);
