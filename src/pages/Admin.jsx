@@ -662,6 +662,20 @@ function Admin() {
     }
   };
 
+  const sendDigestNow = async () => {
+    try {
+      const res = await adminFetch('/api/admin/analytics/send-digest', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        alert(`Traffic digest email sent to ${data.sentTo} (${data.todayViews} views today, ${data.totalDbRecords} total DB records).`);
+      } else {
+        alert(`Failed to send digest: ${data.error || 'Unknown error'}`);
+      }
+    } catch (err) {
+      alert('Failed to send digest email.');
+    }
+  };
+
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -1959,6 +1973,14 @@ function Admin() {
                   style={{ padding: '7px 14px', fontSize: '0.84rem', background: '#0284c7' }}
                 >
                   ⬇ Export CSV
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={sendDigestNow}
+                  style={{ padding: '7px 14px', fontSize: '0.84rem', background: '#0f766e' }}
+                >
+                  📧 Email Digest Now
                 </button>
                 <button
                   type="button"

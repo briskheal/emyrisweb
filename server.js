@@ -2445,6 +2445,166 @@ app.delete('/api/admin/analytics/:id', requireAdmin, async (req, res) => {
   }
 });
 
+let lastDigestSentDate = '';
+
+const getAdminNotificationEmail = async () => {
+  try {
+    if (dbEnabled && ConfigRecord) {
+      const rec = await ConfigRecord.findByPk('branding');
+      if (rec) {
+        const parsed = JSON.parse(rec.value);
+        if (parsed && parsed.email) return parsed.email;
+      }
+    } else if (inMemoryConfig.branding && inMemoryConfig.branding.email) {
+      return inMemoryConfig.branding.email;
+    }
+  } catch (e) {}
+  return process.env.ADMIN_EMAIL || process.env.EMAIL_USER || 'contact@emyrisbio.com';
+};
+
+const sendDailyTrafficDigest = async (force = false) => {
+  const now = new Date();
+  const istParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  if (!force && lastDigestSentDate === istParts) {
+    return { skipped: true, reason: 'Already sent today' };
+  }
+
+  if (!force && dbEnabled && ConfigRecord) {
+    try {
+      const stateRec = await ConfigRecord.findByPk('lastTrafficDigestDate');
+      if (stateRec && stateRec.value === istParts) {
+        lastDigestSentDate = istParts;
+        return { skipped: true, reason: 'Already sent today (DB)' };
+      }
+    } catch (e) {}
+  }
+
+  let totalDbRecords = 0;
+  let recent7DaysVisits = [];
+  const cutoff7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+  if (dbEnabled && PageVisit) {
+    const { Op } = Sequelize;
+    totalDbRecords = await PageVisit.count();
+    recent7DaysVisits = await PageVisit.findAll({
+      where: { createdAt: { [Op.gte]: cutoff7d }, isBot: false },
+      order: [['createdAt', 'DESC']],
+      raw: true
+    });
+  } else {
+    totalDbRecords = inMemoryPageVisits.length;
+    recent7DaysVisits = inMemoryPageVisits.filter(v => !v.isBot && new Date(v.createdAt) >= cutoff7d);
+  }
+
+  const dailyMap = new Map();
+  const pageMap = new Map();
+  let todayViews = 0;
+  const todayUnique = new Set();
+
+  recent7DaysVisits.forEach(v => {
+    const dStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(v.createdAt));
+    const vid = v.visitorId || v.ip || 'anon';
+    if (!dailyMap.has(dStr)) dailyMap.set(dStr, { date: dStr, views: 0, visitors: new Set() });
+    const entry = dailyMap.get(dStr);
+    entry.views++;
+    entry.visitors.add(vid);
+
+    if (dStr === istParts) {
+      todayViews++;
+      todayUnique.add(vid);
+    }
+    const p = v.path || '/';
+    pageMap.set(p, (pageMap.get(p) || 0) + 1);
+  });
+
+  const trendRows = Array.from(dailyMap.values())
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map(d => `<tr><td style="padding:8px 12px;border:1px solid #e2e8f0;">${d.date}</td><td style="padding:8px 12px;border:1px solid #e2e8f0;font-weight:bold;">${d.views}</td><td style="padding:8px 12px;border:1px solid #e2e8f0;">${d.visitors.size}</td></tr>`)
+    .join('');
+
+  const topPagesHtml = Array.from(pageMap.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([p, c]) => `<li><strong>${p}</strong>: ${c} views</li>`)
+    .join('');
+
+  const overflowWarning = totalDbRecords >= 5000
+    ? `<div style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:12px 16px;border-radius:8px;margin:16px 0;font-weight:bold;">⚠️ Database Alert: You currently have ${totalDbRecords} visitor records stored. Please review and delete unnecessary records in Admin to prevent database overflow.</div>`
+    : `<div style="background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:12px 16px;border-radius:8px;margin:16px 0;">✅ Database Status: <strong>${totalDbRecords}</strong> total visitor records currently stored in PageVisits.</div>`;
+
+  const toEmail = await getAdminNotificationEmail();
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#0f172a;">
+      <div style="background:#002345;color:#ffffff;padding:18px 24px;border-radius:10px 10px 0 0;">
+        <h2 style="margin:0;font-size:18px;">📊 EmyrisBio Daily Traffic Trend Report</h2>
+        <p style="margin:4px 0 0;font-size:13px;color:#52cbcb;">Date (IST): ${istParts} · 10:00 PM Nightly Digest</p>
+      </div>
+      <div style="padding:20px 24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 10px 10px;background:#ffffff;">
+        <p style="margin-top:0;">Today's Traffic: <strong>${todayViews} page views</strong> from <strong>${todayUnique.size} unique visitors</strong>.</p>
+        ${overflowWarning}
+        <h3 style="font-size:15px;margin-bottom:8px;color:#1e3a8a;">Last 7 Days Daily Traffic Trend</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px;">
+          <thead>
+            <tr style="background:#1e3a8a;color:#ffffff;">
+              <th style="padding:8px 12px;text-align:left;">Date</th>
+              <th style="padding:8px 12px;text-align:left;">Page Views</th>
+              <th style="padding:8px 12px;text-align:left;">Unique Visitors</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${trendRows || '<tr><td colspan="3" style="padding:12px;text-align:center;color:#64748b;">No human visits in the last 7 days.</td></tr>'}
+          </tbody>
+        </table>
+        ${topPagesHtml ? `<h3 style="font-size:15px;margin-bottom:6px;color:#1e3a8a;">Top Pages (Last 7 Days)</h3><ul style="font-size:13px;padding-left:18px;">${topPagesHtml}</ul>` : ''}
+        <p style="margin-top:20px;">
+          <a href="https://emyrisbio.com/admin" style="display:inline-block;background:#0284c7;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;font-size:13px;">Open Admin &amp; Manage Records</a>
+        </p>
+      </div>
+    </div>
+  `;
+
+  await transporter.sendMail({
+    from: `"Emyris Analytics" <${process.env.EMAIL_USER || 'contact@emyrisbio.com'}>`,
+    to: toEmail,
+    subject: `[EmyrisBio] Daily Traffic Report (${istParts}) — ${todayViews} views | ${totalDbRecords} DB records`,
+    html
+  });
+
+  lastDigestSentDate = istParts;
+  if (dbEnabled && ConfigRecord) {
+    try {
+      const [rec, created] = await ConfigRecord.findOrCreate({ where: { key: 'lastTrafficDigestDate' }, defaults: { value: istParts } });
+      if (!created) await rec.update({ value: istParts });
+    } catch (e) {}
+  }
+
+  return { success: true, sentTo: toEmail, todayViews, totalDbRecords };
+};
+
+app.post('/api/admin/analytics/send-digest', requireAdmin, async (req, res) => {
+  try {
+    const result = await sendDailyTrafficDigest(true);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Digest send error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Schedule nightly 10:00 PM IST (22:00) traffic digest check
+if (!process.env.VERCEL) {
+  setInterval(async () => {
+    try {
+      const istHour = parseInt(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()), 10);
+      if (istHour >= 22) {
+        await sendDailyTrafficDigest(false);
+      }
+    } catch (err) {
+      console.error('Scheduled traffic digest error:', err.message);
+    }
+  }, 5 * 60 * 1000);
+}
+
 app.delete('/api/admin/analytics', requireAdmin, async (req, res) => {
   try {
     if (dbEnabled && PageVisit) {
