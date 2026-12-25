@@ -2537,7 +2537,7 @@ const sendDailyTrafficDigest = async (force = false) => {
     <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#0f172a;">
       <div style="background:#002345;color:#ffffff;padding:18px 24px;border-radius:10px 10px 0 0;">
         <h2 style="margin:0;font-size:18px;">📊 EmyrisBio Daily Traffic Trend Report</h2>
-        <p style="margin:4px 0 0;font-size:13px;color:#52cbcb;">Date (IST): ${istParts} · 10:00 PM Nightly Digest</p>
+        <p style="margin:4px 0 0;font-size:13px;color:#52cbcb;">Date (IST): ${istParts} · 10:00 AM Daily Digest</p>
       </div>
       <div style="padding:20px 24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 10px 10px;background:#ffffff;">
         <p style="margin-top:0;">Today's Traffic: <strong>${todayViews} page views</strong> from <strong>${todayUnique.size} unique visitors</strong>.</p>
@@ -2591,12 +2591,12 @@ app.post('/api/admin/analytics/send-digest', requireAdmin, async (req, res) => {
   }
 });
 
-// Schedule nightly 10:00 PM IST (22:00) traffic digest check
+// Schedule daily 10:00 AM IST (10:00) traffic digest check
 if (!process.env.VERCEL) {
   setInterval(async () => {
     try {
       const istHour = parseInt(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()), 10);
-      if (istHour >= 22) {
+      if (istHour >= 10) {
         await sendDailyTrafficDigest(false);
       }
     } catch (err) {
