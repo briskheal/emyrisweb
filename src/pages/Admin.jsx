@@ -589,7 +589,7 @@ function Admin() {
 
   const exportAnalyticsCsv = () => {
     if (!analyticsData?.recentVisits?.length) return;
-    const headers = ['DateTime', 'Page', 'Country', 'City', 'Organization/ISP', 'Device', 'Browser', 'OS', 'Referrer', 'UTM Source', 'UTM Campaign', 'Visitor ID', 'Visits'];
+    const headers = ['DateTime', 'Page', 'Country', 'City', 'Organization/ISP', 'Device', 'Browser', 'OS', 'Referrer', 'UTM Source', 'UTM Campaign', 'Visitor ID', 'Visits', 'Traffic Type', 'Classification Reason'];
     const rows = analyticsData.recentVisits.map(v => [
       new Date(v.createdAt).toLocaleString(),
       v.path || '/',
@@ -603,7 +603,9 @@ function Admin() {
       v.utmSource || '',
       v.utmCampaign || '',
       v.visitorId || '',
-      v.visitorTotalVisits || 1
+      v.visitorTotalVisits || 1,
+      v.visitorClassification || 'Genuine',
+      v.classificationReason || ''
     ].map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','));
     const csv = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -2105,16 +2107,24 @@ function Admin() {
                           <th style={{ padding: '9px 10px' }}>Device & Browser</th>
                           <th style={{ padding: '9px 10px' }}>Source / UTM</th>
                           <th style={{ padding: '9px 10px' }}>Visitor</th>
+                          <th style={{ padding: '9px 10px' }}>Type</th>
                           <th style={{ padding: '9px 10px', textAlign: 'center' }}>Action</th>
                         </tr>
                       </thead>
                       <tbody>
                         {analyticsData.recentVisits.length === 0 ? (
                           <tr>
-                            <td colSpan={9} style={{ padding: '18px', textAlign: 'center', color: '#94a3b8' }}>No recent visits recorded yet.</td>
+                            <td colSpan={10} style={{ padding: '18px', textAlign: 'center', color: '#94a3b8' }}>No recent visits recorded yet.</td>
                           </tr>
                         ) : (
-                          analyticsData.recentVisits.map((v, idx) => (
+                          analyticsData.recentVisits.map((v, idx) => {
+                            const cls = v.visitorClassification || (v.isBot ? 'Bot' : 'Genuine');
+                            const badgeStyle = cls === 'Bot'
+                              ? { background: '#fee2e2', color: '#991b1b' }
+                              : cls === 'VPN / Data Center'
+                                ? { background: '#fef3c7', color: '#92400e' }
+                                : { background: '#dcfce7', color: '#166534' };
+                            return (
                             <tr key={v.id || idx} style={{ background: idx % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                               <td style={{ padding: '8px 10px', textAlign: 'center' }}>
                                 <input
@@ -2140,6 +2150,14 @@ function Admin() {
                                   </span>
                                 )}
                               </td>
+                              <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                                <span
+                                  title={v.classificationReason || cls}
+                                  style={{ ...badgeStyle, padding: '2px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: '700', display: 'inline-block' }}
+                                >
+                                  {cls}
+                                </span>
+                              </td>
                               <td style={{ padding: '8px 10px', textAlign: 'center' }}>
                                 <button
                                   type="button"
@@ -2151,7 +2169,8 @@ function Admin() {
                                 </button>
                               </td>
                             </tr>
-                          ))
+                            );
+                          })
                         )}
                       </tbody>
                     </table>

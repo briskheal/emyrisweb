@@ -822,7 +822,10 @@ function PageTracker() {
           utmSource: params.get('utm_source') || '',
           utmMedium: params.get('utm_medium') || '',
           utmCampaign: params.get('utm_campaign') || '',
-          screenSize: `${window.screen?.width || 0}x${window.screen?.height || 0}`
+          screenSize: `${window.screen?.width || 0}x${window.screen?.height || 0}`,
+          webdriver: Boolean(navigator.webdriver),
+          languagesCount: Array.isArray(navigator.languages) ? navigator.languages.length : 0,
+          pluginsCount: navigator.plugins ? navigator.plugins.length : 0
         })
       }).catch(() => {});
     } catch (e) {

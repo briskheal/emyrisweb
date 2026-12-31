@@ -352,6 +352,8 @@ if (dbEnabled && sequelize) {
     os: { type: DataTypes.STRING, allowNull: true },
     screenSize: { type: DataTypes.STRING, allowNull: true },
     userAgent: { type: DataTypes.TEXT, allowNull: true },
+    networkType: { type: DataTypes.STRING, allowNull: true },
+    botReason: { type: DataTypes.STRING, allowNull: true },
     isBot: { type: DataTypes.BOOLEAN, defaultValue: false }
   });
 }
@@ -2155,9 +2157,49 @@ const isPrivateOrLocalIp = (ip) => {
   return false;
 };
 
+const isHostingOrTransitOrg = (org = '') => {
+  return /traffictransitsolution|amazon|aws|google cloud|digitalocean|ovh|hetzner|linode|akamai|vultr|microsoft azure|cloudflare|datacenter|data center|hosting|colocation|colo|vps|server|transit|proxy|vpn/i.test(org);
+};
+
+const classifyVisit = (v) => {
+  const org = v.org || '';
+  const os = v.os || '';
+  const ua = v.userAgent || '';
+  const netType = v.networkType || (isHostingOrTransitOrg(org) ? 'hosting' : 'isp');
+
+  if (v.isBot) {
+    return {
+      visitorClassification: 'Bot',
+      classificationReason: v.botReason || 'Automated User-Agent / Bot'
+    };
+  }
+  if (/bot|crawler|spider|slurp|headless|puppeteer|playwright|selenium|phantomjs|lighthouse|pingdom|uptime|curl|wget|python-requests|axios|scrapy|go-http-client/i.test(ua)) {
+    return {
+      visitorClassification: 'Bot',
+      classificationReason: 'Automated User-Agent'
+    };
+  }
+  if ((netType === 'hosting' || netType === 'proxy' || isHostingOrTransitOrg(org)) && os === 'Linux') {
+    return {
+      visitorClassification: 'Bot',
+      classificationReason: `Data center / transit IP (${org || netType}) + Linux browser`
+    };
+  }
+  if (netType === 'hosting' || netType === 'proxy' || isHostingOrTransitOrg(org)) {
+    return {
+      visitorClassification: 'VPN / Data Center',
+      classificationReason: `Hosting or proxy network (${org || netType})`
+    };
+  }
+  return {
+    visitorClassification: 'Genuine',
+    classificationReason: org ? `Consumer ISP / mobile network (${org})` : 'Standard browser session'
+  };
+};
+
 const parseUserAgent = (ua = '') => {
   const lower = ua.toLowerCase();
-  const isBot = /bot|crawler|spider|slurp|headless|lighthouse|pingdom|uptime|curl|wget|python-requests|axios/i.test(ua);
+  const isBot = /bot|crawler|spider|slurp|headless|puppeteer|playwright|selenium|phantomjs|lighthouse|pingdom|uptime|curl|wget|python-requests|axios|scrapy|go-http-client|facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot/i.test(ua);
 
   let deviceType = 'Desktop';
   if (/ipad|tablet|playbook|silk|(android(?!.*mobile))/i.test(ua)) deviceType = 'Tablet';
@@ -2186,7 +2228,7 @@ const lookupIpGeo = async (ip, headers) => {
   const headerRegion = headers['x-vercel-ip-country-region'] || '';
 
   if (isPrivateOrLocalIp(ip)) {
-    return { country: 'Localhost', region: '', city: 'Local Dev', org: 'Local Network' };
+    return { country: 'Localhost', region: '', city: 'Local Dev', org: 'Local Network', networkType: 'local', isHosting: false, isProxy: false, isMobile: false };
   }
 
   if (ipGeoCache.has(ip)) {
@@ -2197,24 +2239,41 @@ const lookupIpGeo = async (ip, headers) => {
     country: headerCountry || 'Unknown',
     region: headerRegion || '',
     city: headerCity ? decodeURIComponent(headerCity) : '',
-    org: ''
+    org: '',
+    networkType: 'unknown',
+    isHosting: false,
+    isProxy: false,
+    isMobile: false
   };
 
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2000);
-    const resp = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,isp,org`, {
+    const resp = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,isp,org,hosting,proxy,mobile`, {
       signal: controller.signal
     });
     clearTimeout(timer);
     if (resp.ok) {
       const data = await resp.json();
       if (data.status === 'success') {
+        const orgName = data.org || data.isp || '';
+        const isHosting = Boolean(data.hosting) || isHostingOrTransitOrg(orgName);
+        const isProxy = Boolean(data.proxy);
+        const isMobile = Boolean(data.mobile);
+        let networkType = 'isp';
+        if (isHosting) networkType = 'hosting';
+        else if (isProxy) networkType = 'proxy';
+        else if (isMobile) networkType = 'mobile';
+
         geo = {
           country: data.country || geo.country,
           region: data.regionName || geo.region,
           city: data.city || geo.city,
-          org: data.org || data.isp || ''
+          org: orgName,
+          networkType,
+          isHosting,
+          isProxy,
+          isMobile
         };
       }
     }
@@ -2229,19 +2288,29 @@ const lookupIpGeo = async (ip, headers) => {
 
 app.post('/api/track', async (req, res) => {
   try {
-    const { visitorId, sessionId, path: visitPath, referrer, utmSource, utmMedium, utmCampaign, screenSize } = req.body || {};
+    const { visitorId, sessionId, path: visitPath, referrer, utmSource, utmMedium, utmCampaign, screenSize, webdriver, languagesCount, pluginsCount } = req.body || {};
     if (!visitPath || typeof visitPath !== 'string' || visitPath.startsWith('/admin')) {
       return res.status(204).end();
     }
 
     const ua = req.headers['user-agent'] || '';
-    const { isBot, deviceType, browser, os: osName } = parseUserAgent(ua);
+    const { isBot: uaIsBot, deviceType, browser, os: osName } = parseUserAgent(ua);
     const ip = getClientIp(req);
 
     // Respond immediately so tracking never slows down page navigation
     res.status(202).json({ success: true });
 
     const geo = await lookupIpGeo(ip, req.headers);
+    let isBot = uaIsBot;
+    let botReason = uaIsBot ? 'Automated User-Agent' : null;
+    if (!isBot && webdriver) {
+      isBot = true;
+      botReason = 'Headless / WebDriver';
+    } else if (!isBot && (geo.isHosting || geo.isProxy) && (osName === 'Linux' || languagesCount === 0 || (deviceType === 'Desktop' && pluginsCount === 0 && osName === 'Linux'))) {
+      isBot = true;
+      botReason = `Data Center IP (${geo.org || geo.networkType}) + Linux/Headless`;
+    }
+
     let cleanReferrer = 'Direct';
     if (referrer && typeof referrer === 'string' && referrer.trim()) {
       try {
@@ -2272,6 +2341,8 @@ app.post('/api/track', async (req, res) => {
       os: osName,
       screenSize: screenSize ? String(screenSize).slice(0, 32) : null,
       userAgent: ua.slice(0, 400),
+      networkType: geo.networkType || 'unknown',
+      botReason: botReason ? botReason.slice(0, 120) : null,
       isBot
     };
 
@@ -2382,10 +2453,14 @@ app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
       .map(d => ({ date: d.date, views: d.views, uniqueVisitors: d.visitors.size }))
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    const recentVisits = allVisits.slice(0, 100).map(v => ({
-      ...v,
-      visitorTotalVisits: visitorVisitCounts.get(v.visitorId || v.ip || 'anon') || 1
-    }));
+    const recentVisits = allVisits.slice(0, 100).map(v => {
+      const classification = classifyVisit(v);
+      return {
+        ...v,
+        ...classification,
+        visitorTotalVisits: visitorVisitCounts.get(v.visitorId || v.ip || 'anon') || 1
+      };
+    });
 
     res.json({
       success: true,
